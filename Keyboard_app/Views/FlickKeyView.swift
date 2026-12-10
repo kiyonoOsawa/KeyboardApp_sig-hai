@@ -133,11 +133,16 @@ final class FlickKeyView: UIView {
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        if forwardInputModeSwitch(with: event) {
+            animatePress(pressed: true)
+            return
+        }
         guard let point = touches.first?.location(in: self) else { return }
         handler.handleTouchBegan(point)
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+        if forwardInputModeSwitch(with: event) { return }
         guard let point = touches.first?.location(in: self) else { return }
         let dir = handler.handleTouchMoved(point)
         guard dir != highlightedDirection else { return }
@@ -146,13 +151,40 @@ final class FlickKeyView: UIView {
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        if forwardInputModeSwitch(with: event) {
+            animatePress(pressed: false)
+            onSpecialKeyPress?(key, .center)
+            return
+        }
         guard let point = touches.first?.location(in: self) else { return }
         handler.handleTouchEnded(point)
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        if forwardInputModeSwitch(with: event) {
+            animatePress(pressed: false)
+            return
+        }
         animatePress(pressed: false)
         previewView.isHidden = true
+    }
+
+    /// 地球儀キーは長押しでキーボード一覧を出す。iOS 27 の Duo ではシステムの地球儀が出ないことがある
+    private func forwardInputModeSwitch(with event: UIEvent?) -> Bool {
+        guard key.type == .nextKeyboard, let event, let host = hostInputController else { return false }
+        host.handleInputModeList(from: self, with: event)
+        return true
+    }
+
+    private var hostInputController: UIInputViewController? {
+        var responder: UIResponder? = self
+        while let next = responder?.next {
+            if let controller = next as? UIInputViewController {
+                return controller
+            }
+            responder = next
+        }
+        return nil
     }
 
     private func character(for direction: FlickDirection) -> String? {

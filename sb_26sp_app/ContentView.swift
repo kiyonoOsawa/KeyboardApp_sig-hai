@@ -15,16 +15,18 @@ struct ContentView: View {
     @State private var lastSeenWriteAt: TimeInterval = 0
 
     var body: some View {
-        LogListView()
-            .modelContainer(container)
-            .task {
-                InputLogStore.shared.configure()
-                lastSeenWriteAt = InputLogStore.lastWriteAt
-            }
-            .onChange(of: scenePhase) { _, phase in
-                guard phase == .active else { return }
-                reloadSharedStoreIfNeeded(force: true)
-            }
+        FoldColumn {
+            LogListView()
+        }
+        .modelContainer(container)
+        .task {
+            InputLogStore.shared.configure()
+            lastSeenWriteAt = InputLogStore.lastWriteAt
+        }
+        .onChange(of: scenePhase) { _, phase in
+            guard phase == .active else { return }
+            reloadSharedStoreIfNeeded(force: true)
+        }
     }
 
     private func reloadSharedStoreIfNeeded(force: Bool) {
@@ -53,6 +55,8 @@ private struct LogListView: View {
     private var liveBackdropEnabled = true
     @AppStorage(CandidateSentimentSetting.key, store: UserDefaults(suiteName: AppGroup.identifier))
     private var candidateSentimentEnabled = true
+    @AppStorage(NegativeHapticSetting.key, store: UserDefaults(suiteName: AppGroup.identifier))
+    private var negativeHapticEnabled = true
 
     var body: some View {
         NavigationStack {
@@ -146,8 +150,9 @@ private struct LogListView: View {
         Section {
             Toggle("入力中に背景色を変える", isOn: $liveBackdropEnabled)
             Toggle("候補欄に感情を表示する", isOn: $candidateSentimentEnabled)
+            Toggle("ネガティブなあいだ振動を不快にする", isOn: $negativeHapticEnabled)
         } footer: {
-            Text("背景色はキーボード全体の色です。候補欄のスイッチは、漢字候補の右端に今の感情を出します。この表示は背景色を変えません。それぞれ別に切り替えられます。")
+            Text("背景色はキーボード全体の色です。候補欄のスイッチは、漢字候補の右端に今の感情を出します。この表示は背景色を変えません。ネガティブと判定されたあとは、中立かポジティブになるまで、一文字ごとと削除の振動が不快になります。それぞれ別に切り替えられます。")
         }
     }
 
@@ -357,6 +362,90 @@ private struct KeyLogRowView: View {
         case "voicing": return "濁点・破裂音・小文字"
         default: return log.actionType
         }
+    }
+}
+
+/// iOS 27.1 の division（ヒンジ）が有効なとき、一覧を折り目の広い側に収める。
+/// 折り目が無い端末では幅も高さも制限しない。
+private struct FoldColumn<Content: View>: View {
+    @ViewBuilder var content: () -> Content
+    @State private var placement = FoldPlacement()
+
+    var body: some View {
+        content()
+            .frame(
+                maxWidth: placement.limitsWidth ? placement.length : .infinity,
+                maxHeight: placement.limitsHeight ? placement.length : .infinity,
+                alignment: .top
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: placement.alignment)
+            .background {
+                GeometryReader { proxy in
+                    Color.clear.preference(key: FoldPreferenceKey.self, value: FoldPlacement(in: proxy))
+                }
+            }
+            .onPreferenceChange(FoldPreferenceKey.self) { placement = $0 }
+    }
+}
+
+private struct FoldPlacement: Equatable {
+    enum Edge: Equatable {
+        case none, leading, trailing, top, bottom
+    }
+
+    var edge: Edge = .none
+    /// 折り目の広い側の幅、または高さ
+    var length: CGFloat = 0
+
+    var limitsWidth: Bool { edge == .leading || edge == .trailing }
+    var limitsHeight: Bool { edge == .top || edge == .bottom }
+
+    var alignment: Alignment {
+        switch edge {
+        case .none: return .center
+        case .leading: return .leading
+        case .trailing: return .trailing
+        case .top: return .top
+        case .bottom: return .bottom
+        }
+    }
+
+    init() {}
+
+    init(in proxy: GeometryProxy) {
+        let size = proxy.size
+        guard #available(iOS 27.1, *), size.width > 1, size.height > 1 else { return }
+        let regions = proxy.reservedRegions(kind: .division).map(\.frame)
+        if let fold = regions.first(where: { $0.width < $0.height }) {
+            let left = max(0, fold.minX)
+            let right = max(0, size.width - fold.maxX)
+            if right > left {
+                edge = .trailing
+                length = right
+            } else {
+                edge = .leading
+                length = left
+            }
+            return
+        }
+        if let fold = regions.first(where: { $0.height <= $0.width }) {
+            let above = max(0, fold.minY)
+            let below = max(0, size.height - fold.maxY)
+            if below > above {
+                edge = .bottom
+                length = below
+            } else {
+                edge = .top
+                length = above
+            }
+        }
+    }
+}
+
+private struct FoldPreferenceKey: PreferenceKey {
+    static var defaultValue: FoldPlacement { FoldPlacement() }
+    static func reduce(value: inout FoldPlacement, nextValue: () -> FoldPlacement) {
+        value = nextValue()
     }
 }
 

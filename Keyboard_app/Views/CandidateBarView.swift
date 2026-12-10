@@ -23,6 +23,11 @@ final class CandidateBarView: UIView {
     private var separatorHeight: NSLayoutConstraint?
     private var scrollTrailingToBadge: NSLayoutConstraint?
     private var scrollTrailingToEdge: NSLayoutConstraint?
+    private let foldGuide = UILayoutGuide()
+    private var foldLeading: NSLayoutConstraint?
+    private var foldWidth: NSLayoutConstraint?
+    private var scrollBeforeFold: NSLayoutConstraint?
+    private var avoidingFold = false
 
     init(theme: Theme) {
         self.theme = theme
@@ -147,20 +152,68 @@ final class CandidateBarView: UIView {
         scrollTrailingToBadge = scrollView.trailingAnchor.constraint(equalTo: sentimentBadge.leadingAnchor, constant: -4)
         scrollTrailingToEdge = scrollView.trailingAnchor.constraint(equalTo: trailingAnchor)
         scrollTrailingToEdge?.isActive = true
+
+        addLayoutGuide(foldGuide)
+        let foldLeading = foldGuide.leadingAnchor.constraint(equalTo: leadingAnchor)
+        let foldWidth = foldGuide.widthAnchor.constraint(equalToConstant: 0)
+        self.foldLeading = foldLeading
+        self.foldWidth = foldWidth
+        scrollBeforeFold = scrollView.trailingAnchor.constraint(equalTo: foldGuide.leadingAnchor, constant: -4)
+        NSLayoutConstraint.activate([
+            foldLeading,
+            foldWidth,
+            foldGuide.topAnchor.constraint(equalTo: topAnchor),
+            foldGuide.bottomAnchor.constraint(equalTo: bottomAnchor),
+        ])
+    }
+
+    /// 縦の折り目があるとき、候補は左半分だけを横スクロールし、折り目には置かない
+    func applyVerticalDivision(_ fold: CGRect?) {
+        guard let foldLeading, let foldWidth, let scrollBeforeFold else { return }
+        if let fold, fold.width > 0.5, fold.minX > 1 {
+            foldLeading.constant = fold.minX
+            foldWidth.constant = fold.width
+            guard !avoidingFold else { return }
+            avoidingFold = true
+            scrollTrailingToBadge?.isActive = false
+            scrollTrailingToEdge?.isActive = false
+            scrollBeforeFold.isActive = true
+        } else {
+            foldLeading.constant = 0
+            foldWidth.constant = 0
+            guard avoidingFold else { return }
+            avoidingFold = false
+            scrollBeforeFold.isActive = false
+            restoreScrollTrailing()
+        }
     }
 
     private func updateSentimentBadge() {
         guard showsSentimentBadge, let result = sentimentResult else {
             sentimentBadge.isHidden = true
-            scrollTrailingToBadge?.isActive = false
-            scrollTrailingToEdge?.isActive = true
+            restoreScrollTrailing()
             return
         }
         sentimentLabel.text = badgeTitle(for: result)
         applyBadgeStyle(result.polarity)
         sentimentBadge.isHidden = false
-        scrollTrailingToEdge?.isActive = false
-        scrollTrailingToBadge?.isActive = true
+        restoreScrollTrailing()
+    }
+
+    private func restoreScrollTrailing() {
+        guard !avoidingFold else {
+            scrollTrailingToBadge?.isActive = false
+            scrollTrailingToEdge?.isActive = false
+            scrollBeforeFold?.isActive = true
+            return
+        }
+        if sentimentBadge.isHidden {
+            scrollTrailingToBadge?.isActive = false
+            scrollTrailingToEdge?.isActive = true
+        } else {
+            scrollTrailingToEdge?.isActive = false
+            scrollTrailingToBadge?.isActive = true
+        }
     }
 
     private func applyBadgeStyle(_ polarity: SentimentPolarity) {
