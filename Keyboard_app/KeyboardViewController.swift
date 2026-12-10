@@ -301,6 +301,8 @@ extension KeyboardViewController: KeyboardViewDelegate {
             ))
 
         case .delete:
+            // 削除で文が消えると判定が中立に戻るので、その前に不快な振動を鳴らす
+            KeyHaptic.playForDelete(in: view)
             let beforeCount = contextBefore?.count ?? 0
             let selectedCount = textDocumentProxy.selectedText?.count ?? 0
             textDocumentProxy.deleteBackward()
@@ -354,7 +356,7 @@ extension KeyboardViewController: KeyboardViewDelegate {
         case .return:
             scoreWhenPaused = false
             composing = ""
-            keyboardView?.setLiveSentiment(commitSentence())
+            showLiveSentiment(commitSentence())
             textDocumentProxy.insertText("\n")
             recordKeyLog(KeyPressEvent(
                 keyLabel: event.keyLabel,
@@ -371,7 +373,7 @@ extension KeyboardViewController: KeyboardViewDelegate {
             if let sentence = sentenceTracker.flush() {
                 logStore.logSentence(text: sentence.text, startedAt: sentence.startedAt, liveSentiment: live)
             }
-            keyboardView?.setLiveSentiment(live)
+            showLiveSentiment(live)
             recordKeyLog(KeyPressEvent(
                 keyLabel: event.keyLabel,
                 flickDirection: event.flickDirection,
@@ -379,7 +381,7 @@ extension KeyboardViewController: KeyboardViewDelegate {
                 actionType: .nextKeyboard,
                 documentContextBefore: contextBefore
             ))
-            advanceToNextInputMode()
+            // 切り替え自体は地球儀キーが handleInputModeList に渡している
 
         case .voicing:
             break
@@ -411,7 +413,13 @@ extension KeyboardViewController: KeyboardViewDelegate {
     }
 
     private func publishLiveSentiment() {
-        keyboardView?.setLiveSentiment(scoreLive())
+        showLiveSentiment(scoreLive())
+    }
+
+    /// 判定を画面と振動の両方に渡す。ネガティブのあいだは不快な振動になる
+    private func showLiveSentiment(_ result: SentimentResult?) {
+        KeyHaptic.noteSentiment(result)
+        keyboardView?.setLiveSentiment(result)
     }
 
     /// いまの文を語彙で判別し、かかった時間をコンソールに出す
@@ -453,7 +461,7 @@ extension KeyboardViewController: KeyboardViewDelegate {
         sentenceTracker.discard()
         composing = ""
         sentimentWorkItem?.cancel()
-        keyboardView?.setLiveSentiment(nil)
+        showLiveSentiment(nil)
         refreshCandidates()
     }
 
