@@ -53,6 +53,8 @@ private struct LogListView: View {
     private var liveBackdropEnabled = true
     @AppStorage(CandidateSentimentSetting.key, store: UserDefaults(suiteName: AppGroup.identifier))
     private var candidateSentimentEnabled = true
+    @AppStorage(NegativeHapticSetting.key, store: UserDefaults(suiteName: AppGroup.identifier))
+    private var negativeHapticEnabled = true
 
     var body: some View {
         NavigationStack {
@@ -146,8 +148,9 @@ private struct LogListView: View {
         Section {
             Toggle("入力中に背景色を変える", isOn: $liveBackdropEnabled)
             Toggle("候補欄に感情を表示する", isOn: $candidateSentimentEnabled)
+            Toggle("ネガティブなあいだ振動を不快にする", isOn: $negativeHapticEnabled)
         } footer: {
-            Text("背景色はキーボード全体の色です。候補欄のスイッチは、漢字候補の右端に今の感情を出します。この表示は背景色を変えません。それぞれ別に切り替えられます。")
+            Text("背景色はキーボード全体の色です。候補欄のスイッチは、漢字候補の右端に今の感情を出します。この表示は背景色を変えません。ネガティブと判定されたあとは、中立かポジティブになるまで、一文字ごとと削除の振動が不快になります。それぞれ別に切り替えられます。")
         }
     }
 
